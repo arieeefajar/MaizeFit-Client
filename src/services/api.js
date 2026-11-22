@@ -12,7 +12,9 @@ const API_BASE_URL = process.env.REACT_APP_API_URL || "";
 /**
  * HTTP request helper — siap dipakai saat backend sudah ada.
  * Otomatis menyertakan Authorization header jika token tersedia di localStorage.
+ * eslint-disable-next-line no-unused-vars
  */
+// eslint-disable-next-line no-unused-vars
 async function request(endpoint, options = {}) {
   const url = endpoint.startsWith("http")
     ? endpoint
