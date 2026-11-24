@@ -12,7 +12,9 @@ import {
 } from "../components/ui/dropdown-menu";
 import { useTheme } from "../context/ThemeContext";
 import { useAuth } from "../context/AuthContext";
+import { useNotification } from "../context/NotificationContext";
 import { NotificationPanel } from "./NotificationPanel";
+import ConfirmDialog from "../components/common/ConfirmDialog";
 
 const ROUTE_HEADERS = {
   "/admin/dashboard": {
@@ -57,9 +59,11 @@ export function AdminHeader({ onToggleSidebar }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, logout } = useAuth();
+  const { showToast } = useNotification();
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
   const {
     toggleTheme,
@@ -76,9 +80,10 @@ export function AdminHeader({ onToggleSidebar }) {
     [location.pathname]
   );
 
-  const handleLogout = () => {
-    setProfileOpen(false);
+  const handleLogoutConfirm = () => {
+    setShowLogoutConfirm(false);
     logout();
+    showToast("Anda telah keluar dari akun.", "info");
     navigate("/login");
   };
 
@@ -97,7 +102,6 @@ export function AdminHeader({ onToggleSidebar }) {
 
         <div className="admin-header-title">
           <h2>{currentHeader.title}</h2>
-          <p>{currentHeader.subtitle}</p>
         </div>
       </div>
 
@@ -139,7 +143,18 @@ export function AdminHeader({ onToggleSidebar }) {
               />
             </DropdownMenuTrigger>
 
-            <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuContent align="end" className="w-56">
+              <div className="dropdown-user-header">
+                <span className="dropdown-user-name">
+                  {user?.username || user?.name || "Admin"}
+                </span>
+                <span className="dropdown-user-role">
+                  {user?.role || "Administrator"}
+                </span>
+              </div>
+
+              <DropdownMenuSeparator />
+
               <DropdownMenuGroup>
                 <DropdownMenuItem onClick={toggleTheme}>
                   {isDark ? <Sun size={16} /> : <Moon size={16} />}
@@ -175,7 +190,13 @@ export function AdminHeader({ onToggleSidebar }) {
               <DropdownMenuSeparator />
 
               <DropdownMenuGroup>
-                <DropdownMenuItem variant="destructive" onClick={handleLogout}>
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => {
+                    setProfileOpen(false);
+                    setShowLogoutConfirm(true);
+                  }}
+                >
                   <LogOut size={16} />
                   <span>Logout</span>
                 </DropdownMenuItem>
@@ -184,6 +205,18 @@ export function AdminHeader({ onToggleSidebar }) {
           </DropdownMenu>
         </div>
       </div>
+
+      {/* Modal Konfirmasi Logout */}
+      <ConfirmDialog
+        open={showLogoutConfirm}
+        title="Konfirmasi Keluar"
+        message="Apakah Anda yakin ingin keluar dari sesi sistem MaizeFit saat ini?"
+        confirmText="Ya, Keluar"
+        cancelText="Batal"
+        variant="destructive"
+        onConfirm={handleLogoutConfirm}
+        onClose={() => setShowLogoutConfirm(false)}
+      />
     </header>
   );
 }

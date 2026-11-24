@@ -638,6 +638,28 @@
   left: auto;
 }
 
+.dropdown-user-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px 6px 10px;
+}
+
+.dropdown-user-name {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  word-break: break-all;
+}
+
+.dropdown-user-role {
+  color: var(--primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
 .dropdown-menu-group {
   display: flex;
   flex-direction: column;
@@ -844,6 +866,14 @@ body.dark .dropdown-menu-content {
   background: #1f2937;
   border-color: #374151;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+
+body.dark .dropdown-user-name {
+  color: #f3f4f6;
+}
+
+body.dark .dropdown-user-role {
+  color: #34d399;
 }
 
 body.dark .dropdown-menu-item {

@@ -4,7 +4,7 @@ import {
   Leaf,
   BarChart3,
   MapPin,
-  UserRound,
+  Mail,
   LockKeyhole,
   EyeOff,
   Eye,
@@ -14,18 +14,19 @@ import {
 import { useAuth } from "../../context/AuthContext";
 import { useNotification } from "../../context/NotificationContext";
 
-export function Login({ onLogin }) {
+export function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
   const { showToast } = useNotification();
 
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(() =>
-    Boolean(localStorage.getItem("maizefit_remembered_username")),
+    Boolean(localStorage.getItem("maizefit_remembered_email")),
   );
-  const [rememberedUsername] = useState(
-    () => localStorage.getItem("maizefit_remembered_username") || "",
+  const [rememberedEmail] = useState(
+    () => localStorage.getItem("maizefit_remembered_email") || "",
   );
   const [rememberedPassword] = useState(() => {
     try {
@@ -38,35 +39,27 @@ export function Login({ onLogin }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    const username = e.target.username.value.trim();
+    const email = e.target.email.value.trim();
     const password = e.target.password.value;
 
-    let result;
-    if (onLogin) {
-      const ok = onLogin(username, password);
-      result = {
-        success: ok,
-        message: ok ? "" : "Username atau password salah!",
-      };
-    } else {
-      result = await login(username, password);
-    }
+    setLoading(true);
+    setError("");
+
+    const result = await login(email, password);
+
+    setLoading(false);
 
     if (!result.success) {
-      setError(result.message || "Username atau password salah!");
+      setError(result.message || "Email atau password salah.");
       showToast(result.message || "Gagal masuk ke sistem.", "error");
     } else {
-      setError("");
-
       if (rememberMe) {
-        localStorage.setItem("maizefit_remembered_username", username);
+        localStorage.setItem("maizefit_remembered_email", email);
         localStorage.setItem("maizefit_remembered_password", btoa(password));
       } else {
-        localStorage.removeItem("maizefit_remembered_username");
+        localStorage.removeItem("maizefit_remembered_email");
         localStorage.removeItem("maizefit_remembered_password");
       }
-
       showToast("Selamat datang kembali di MaizeFit!", "success");
       navigate("/admin/dashboard");
     }
@@ -77,7 +70,6 @@ export function Login({ onLogin }) {
       <div className="login-card">
         {/* ===================== PANEL KIRI ===================== */}
         <section className="login-info" aria-hidden="true">
-          {/* Brand */}
           <div className="login-brand">
             <img
               src="/assets/logo.png"
@@ -90,7 +82,6 @@ export function Login({ onLogin }) {
             </div>
           </div>
 
-          {/* Fitur */}
           <div className="login-feature-wrapper">
             <p className="login-feature-lead">
               Solusi cerdas untuk analisis dan evaluasi kesesuaian lahan tanaman
@@ -109,7 +100,6 @@ export function Login({ onLogin }) {
                   </span>
                 </div>
               </div>
-
               <div className="login-feature">
                 <div className="feature-icon">
                   <BarChart3 size={20} />
@@ -121,7 +111,6 @@ export function Login({ onLogin }) {
                   </span>
                 </div>
               </div>
-
               <div className="login-feature">
                 <div className="feature-icon">
                   <MapPin size={20} />
@@ -134,7 +123,6 @@ export function Login({ onLogin }) {
             </div>
           </div>
 
-          {/* Ilustrasi footer */}
           <div className="login-bottom-decoration">
             <img
               src="/assets/footer.png"
@@ -147,7 +135,7 @@ export function Login({ onLogin }) {
         {/* ===================== PANEL KANAN ===================== */}
         <section className="login-form-panel">
           <div className="login-form-container">
-            {/* Logo kecil (hanya tampil di mobile) */}
+            {/* Logo kecil — mobile only */}
             <div className="login-form-logo">
               <img
                 src="/assets/logo.png"
@@ -157,26 +145,24 @@ export function Login({ onLogin }) {
               <span>MaizeFit</span>
             </div>
 
-            {/* Judul */}
             <div className="login-form-header">
               <h2>Selamat Datang Kembali</h2>
               <p>Masuk ke akun Anda untuk melanjutkan ke sistem MaizeFit.</p>
             </div>
 
-            {/* Form */}
             <form onSubmit={handleSubmit} noValidate>
-              {/* Username */}
+              {/* Email */}
               <div className="form-group">
-                <label htmlFor="username">Username</label>
+                <label htmlFor="email">Email</label>
                 <div className="input-wrapper">
-                  <UserRound className="input-icon-svg" size={18} />
+                  <Mail className="input-icon-svg" size={18} />
                   <input
-                    id="username"
-                    name="username"
-                    type="text"
-                    placeholder="Masukkan username"
-                    autoComplete="username"
-                    defaultValue={rememberedUsername}
+                    id="email"
+                    name="email"
+                    type="email"
+                    placeholder="Masukkan email"
+                    autoComplete="email"
+                    defaultValue={rememberedEmail}
                     required
                     onChange={() => setError("")}
                   />
@@ -213,7 +199,7 @@ export function Login({ onLogin }) {
                 </div>
               </div>
 
-              {/* Opsi bawah */}
+              {/* Ingat saya */}
               <div className="login-options">
                 <label className="remember-me">
                   <input
@@ -226,10 +212,6 @@ export function Login({ onLogin }) {
                   </span>
                   <span>Ingat saya</span>
                 </label>
-
-                <span className="login-demo-hint">
-                  Demo: <strong>admin / admin123</strong>
-                </span>
               </div>
 
               {/* Error */}
@@ -240,12 +222,15 @@ export function Login({ onLogin }) {
               )}
 
               {/* Submit */}
-              <button type="submit" className="login-submit">
-                <LogIn size={18} />
-                <span>Masuk</span>
+              <button type="submit" className="login-submit" disabled={loading}>
+                {loading ? (
+                  <span className="login-spinner" />
+                ) : (
+                  <LogIn size={18} />
+                )}
+                <span>{loading ? "Memproses..." : "Masuk"}</span>
               </button>
 
-              {/* Link register */}
               <div className="login-register-link">
                 Belum punya akun? <Link to="/register">Daftar sekarang</Link>
               </div>

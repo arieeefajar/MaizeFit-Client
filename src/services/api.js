@@ -10,17 +10,42 @@
 const API_BASE_URL = process.env.REACT_APP_API_URL || "";
 
 /**
- * HTTP request helper — siap dipakai saat backend sudah ada.
- * Otomatis menyertakan Authorization header jika token tersedia di localStorage.
- * eslint-disable-next-line no-unused-vars
+ * Helper untuk decode payload JWT dan cek expired
+ * @param {string} token
+ * @returns {boolean} true jika token ada dan belum expired
  */
-// eslint-disable-next-line no-unused-vars
-async function request(endpoint, options = {}) {
+export function isTokenValid(token) {
+  if (!token || typeof token !== "string") return false;
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return false;
+    const payload = JSON.parse(atob(parts[1]));
+    if (!payload.exp) return true; // jika backend tidak menyertakan exp
+    // payload.exp dalam satuan detik
+    return payload.exp * 1000 > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * HTTP request helper — otomatis menyertakan Authorization header
+ * dan menangani expired token / 401 Unauthorized secara terpusat.
+ */
+export async function request(endpoint, options = {}) {
+  const token = localStorage.getItem("maizefit_token");
+
+  // Client-side interceptor: Jika token ada tetapi sudah expired, bersihkan dan redirect
+  if (token && !isTokenValid(token)) {
+    localStorage.removeItem("maizefit_token");
+    localStorage.removeItem("maizefit_auth_user");
+    window.dispatchEvent(new Event("maizefit_auth_expired"));
+    throw new Error("Sesi Anda telah berakhir. Silakan masuk kembali.");
+  }
+
   const url = endpoint.startsWith("http")
     ? endpoint
     : `${API_BASE_URL}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
-
-  const token = localStorage.getItem("maizefit_token");
 
   const defaultHeaders = {
     "Content-Type": "application/json",
@@ -37,6 +62,15 @@ async function request(endpoint, options = {}) {
 
   try {
     const res = await fetch(url, config);
+
+    // Response interceptor: 401 Unauthorized / token revoked
+    if (res.status === 401) {
+      localStorage.removeItem("maizefit_token");
+      localStorage.removeItem("maizefit_auth_user");
+      window.dispatchEvent(new Event("maizefit_auth_expired"));
+      throw new Error("Sesi tidak valid atau telah berakhir.");
+    }
+
     if (!res.ok) {
       const errorBody = await res.text();
       throw new Error(
