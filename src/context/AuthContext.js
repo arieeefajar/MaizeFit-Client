@@ -1,33 +1,33 @@
-import { createContext, useContext, useState, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useCallback } from "react";
+import { isTokenValid } from "../services/api";
 
 const AuthContext = createContext(null);
 
-/**
- * Demo user tetap — siap diganti autentikasi backend.
- * Password TIDAK disimpan di state maupun localStorage.
- */
-const DEMO_USER = {
-  id: 1,
-  name: "Admin MaizeFit",
-  username: "admin",
-  role: "Administrator",
-  email: "admin@maizefit.com",
-};
-
-/**
- * Hardcoded demo accounts — hanya untuk pengembangan.
- * Saat backend sudah ada, seluruh blok ini diganti dengan
- * satu panggilan ke endpoint POST /auth/login.
- */
-const DEMO_ACCOUNTS = [
-  { username: "admin", password: "admin123", user: DEMO_USER },
-];
+const API_BASE_URL = process.env.REACT_APP_API_URL || "";
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
     try {
+      const token = localStorage.getItem("maizefit_token");
+      // Jika token tidak ada atau sudah expired saat startup, tolak sesi
+      if (!isTokenValid(token)) {
+        localStorage.removeItem("maizefit_token");
+        localStorage.removeItem("maizefit_auth_user");
+        return null;
+      }
+
       const saved = localStorage.getItem("maizefit_auth_user");
-      return saved ? JSON.parse(saved) : null;
+      if (!saved) return null;
+      const parsed = JSON.parse(saved);
+      const roleName =
+        (typeof parsed?.role === "object" ? parsed.role?.name : parsed?.role) ||
+        parsed?.role_name ||
+        "User";
+      return {
+        ...parsed,
+        role: roleName,
+        name: parsed?.fullname || parsed?.name || parsed?.username || "User",
+      };
     } catch {
       return null;
     }
@@ -35,96 +35,127 @@ export const AuthProvider = ({ children }) => {
 
   const isAuthenticated = Boolean(user);
 
-  // Sinkronisasi user ke localStorage — hanya simpan profil, BUKAN password
+  /**
+   * LOGOUT — hapus token dan state user
+   */
+  const logout = useCallback(() => {
+    localStorage.removeItem("maizefit_token");
+    localStorage.removeItem("maizefit_auth_user");
+    setUser(null);
+  }, []);
+
+  // Sinkronisasi profil user ke localStorage (tanpa password/token)
   useEffect(() => {
     try {
       if (user) {
-        // Pastikan password tidak ikut tersimpan
-        const { password: _omit, ...safeUser } = user;
-        localStorage.setItem("maizefit_auth_user", JSON.stringify(safeUser));
+        localStorage.setItem("maizefit_auth_user", JSON.stringify(user));
       } else {
         localStorage.removeItem("maizefit_auth_user");
       }
     } catch {
-      // localStorage tidak tersedia (mode privat / kebijakan browser)
+      // localStorage tidak tersedia
     }
   }, [user]);
 
-  const login = async (username, password) => {
-    // Cek akun demo hardcoded
-    const match = DEMO_ACCOUNTS.find(
-      (a) => a.username === username && a.password === password,
-    );
-    if (match) {
-      setUser(match.user);
-      return { success: true };
-    }
-
-    // Cek akun yang didaftarkan via register()
-    // Hanya menyimpan flag keberadaan akun, bukan password plain-text
-    try {
-      const registeredAccounts = JSON.parse(
-        localStorage.getItem("maizefit_registered_accounts") || "[]",
-      );
-      const found = registeredAccounts.find(
-        (a) => a.username === username && a.passwordHash === btoa(password),
-      );
-      if (found) {
-        const loggedUser = {
-          id: found.id,
-          name: found.name,
-          username: found.username,
-          role: "Petugas",
-          email: found.email || `${found.username}@maizefit.com`,
-        };
-        setUser(loggedUser);
-        return { success: true };
-      }
-    } catch {
-      // abaikan — fallback ke pesan gagal
-    }
-
-    return {
-      success: false,
-      message: "Username atau password salah. (Demo: admin / admin123)",
+  // Listener event auth expired dari API request interceptor
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      logout();
     };
-  };
 
-  const register = async (userData) => {
+    window.addEventListener("maizefit_auth_expired", handleAuthExpired);
+    return () => {
+      window.removeEventListener("maizefit_auth_expired", handleAuthExpired);
+    };
+  }, [logout]);
+
+  /**
+   * LOGIN — POST /auth/login
+   * Payload : { email, password }
+   * Response: { success, token, user: { id, name, email, role, ... } }
+   */
+  const login = async (email, password) => {
     try {
-      const accounts = JSON.parse(
-        localStorage.getItem("maizefit_registered_accounts") || "[]",
-      );
+      const res = await fetch(`${API_BASE_URL}/auth/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
 
-      if (accounts.some((a) => a.username === userData.username)) {
-        return { success: false, message: "Username sudah terdaftar." };
+      const json = await res.json();
+
+      if (!res.ok || json.success === false) {
+        return {
+          success: false,
+          message: json.message || "Email atau password salah.",
+        };
       }
 
-      // Simpan password sebagai base64 (bukan plain text).
-      // Ini bukan enkripsi yang aman — hanya untuk demo.
-      // Ganti dengan bcrypt / backend auth di produksi.
-      const account = {
-        id: Date.now(),
-        name: userData.name,
-        username: userData.username,
-        email: userData.email,
-        passwordHash: btoa(userData.password),
+      // BE mengembalikan payload di dalam `json.data` atau langsung di `json`
+      const payload = json.data || json;
+      const rawUser = payload.user || {};
+      const token = payload.token || json.token;
+
+      // Simpan token — dipakai otomatis oleh request() di api.js
+      if (token) {
+        localStorage.setItem("maizefit_token", token);
+      }
+
+      // Normalisasi role: objek { id, name } atau string langsung
+      const roleName =
+        (typeof rawUser.role === "object" ? rawUser.role?.name : rawUser.role) ||
+        rawUser.role_name ||
+        "User";
+
+      // Normalisasi shape user
+      const loggedUser = {
+        id: rawUser.id,
+        name: rawUser.fullname || rawUser.name || rawUser.nama || rawUser.username || email,
+        username: rawUser.username || email,
+        email: rawUser.email || email,
+        role: roleName,
+        role_id: rawUser.role_id,
       };
 
-      accounts.push(account);
-      localStorage.setItem(
-        "maizefit_registered_accounts",
-        JSON.stringify(accounts),
-      );
-
+      setUser(loggedUser);
       return { success: true };
-    } catch (err) {
-      return { success: false, message: err.message };
+    } catch {
+      return {
+        success: false,
+        message:
+          "Tidak dapat terhubung ke server. Periksa koneksi internet Anda.",
+      };
     }
   };
 
-  const logout = () => {
-    setUser(null);
+  /**
+   * REGISTER — POST /auth/register
+   * Sesuaikan payload setelah endpoint tersedia
+   */
+  const register = async (userData) => {
+    try {
+      const res = await fetch(`${API_BASE_URL}/auth/register`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(userData),
+      });
+
+      const json = await res.json();
+
+      if (!res.ok || json.success === false) {
+        return {
+          success: false,
+          message: json.message || "Pendaftaran gagal.",
+        };
+      }
+
+      return { success: true };
+    } catch {
+      return {
+        success: false,
+        message: "Tidak dapat terhubung ke server.",
+      };
+    }
   };
 
   return (
