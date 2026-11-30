@@ -21,37 +21,21 @@ const ROUTE_HEADERS = {
     title: "DASHBOARD ADMIN",
     subtitle: "Ringkasan data dan aktivitas sistem MaizeFit",
   },
-  "/admin/master": {
-    title: "MASTER DATA",
-    subtitle: "Pengelolaan data sistem MaizeFit",
-  },
   "/admin/user": {
     title: "PENGGUNA",
-    subtitle: "Kelola data pengguna yang terdaftar di MaizeFit",
+    subtitle: "Kelola akun surveyor yang memakai aplikasi mobile MaizeFit",
   },
   "/admin/role": {
     title: "ROLE",
     subtitle: "Kelola peran dan hak akses pengguna",
   },
-  "/admin/kecamatan": {
-    title: "KECAMATAN",
-    subtitle: "Kelola data kecamatan pada sistem MaizeFit",
-  },
   "/admin/lahan": {
     title: "LAHAN",
-    subtitle: "Kelola data lahan yang dinilai dalam MaizeFit",
-  },
-  "/admin/indikator": {
-    title: "INDIKATOR",
-    subtitle: "Kelola kriteria indikator penilaian kelayakan lahan",
-  },
-  "/admin/aturan": {
-    title: "ATURAN",
-    subtitle: "Kelola basis pengetahuan dan nilai Certainty Factor",
+    subtitle: "Data lahan hasil survei beserta kelas kesesuaiannya",
   },
   "/admin/riwayat": {
     title: "RIWAYAT PENILAIAN",
-    subtitle: "Lihat riwayat penilaian kelayakan lahan",
+    subtitle: "Hasil evaluasi kesesuaian lahan jagung dari model ML",
   },
 };
 

@@ -11,10 +11,7 @@ import {
 const MASTER_PATHS = [
   "/admin/user",
   "/admin/role",
-  "/admin/kecamatan",
   "/admin/lahan",
-  "/admin/indikator",
-  "/admin/aturan",
 ];
 
 const MOBILE_BREAKPOINT = 768;
@@ -96,10 +93,7 @@ export function Sidebar({ isOpen, onClose }) {
             {[
               { to: "/admin/user", label: "Pengguna" },
               { to: "/admin/role", label: "Role" },
-              { to: "/admin/kecamatan", label: "Kecamatan" },
               { to: "/admin/lahan", label: "Lahan" },
-              { to: "/admin/indikator", label: "Indikator" },
-              { to: "/admin/aturan", label: "Aturan" },
             ].map(({ to, label }) => (
               <NavLink
                 key={to}

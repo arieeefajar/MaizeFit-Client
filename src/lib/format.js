@@ -49,10 +49,28 @@ export function formatDate(value, withTime = false) {
  * N = tidak sesuai; tidak dihasilkan model, tapi disiapkan agar tampilan aman.
  */
 export const SUITABILITY = {
-  S1: { label: "Sangat Sesuai", badge: "badge badge-green" },
-  S2: { label: "Cukup Sesuai", badge: "badge badge-yellow" },
-  S3: { label: "Sesuai Marginal", badge: "badge badge-red" },
-  N: { label: "Tidak Sesuai", badge: "badge badge-red" },
+  S1: {
+    label: "Sangat Sesuai",
+    badge: "badge badge-green",
+    description: "Sangat sesuai untuk budidaya jagung tanpa perbaikan berarti.",
+  },
+  S2: {
+    label: "Cukup Sesuai",
+    badge: "badge badge-yellow",
+    description:
+      "Cukup sesuai; faktor pembatas perlu diperbaiki ringan (mis. pemupukan atau bahan organik).",
+  },
+  S3: {
+    label: "Sesuai Marginal",
+    badge: "badge badge-red",
+    description:
+      "Sesuai marginal; faktor pembatas cukup berat dan perlu perbaikan intensif sebelum ditanami jagung.",
+  },
+  N: {
+    label: "Tidak Sesuai",
+    badge: "badge badge-red",
+    description: "Tidak sesuai untuk budidaya jagung.",
+  },
 };
 
 export const SUITABILITY_CLASSES = ["S1", "S2", "S3"];
