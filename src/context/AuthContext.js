@@ -1,9 +1,38 @@
 import { createContext, useContext, useState, useEffect, useCallback } from "react";
 import { isTokenValid } from "../services/api";
+import { isAdmin, roleLabel, SURVEYOR_ROLE_ID } from "../lib/roles";
 
 const AuthContext = createContext(null);
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || "";
+
+// Web MaizeFit khusus admin; surveyor memakai aplikasi mobile.
+const NON_ADMIN_MESSAGE =
+  "Akun Anda bukan admin. Web MaizeFit khusus admin — silakan gunakan aplikasi mobile MaizeFit.";
+
+/**
+ * Normalisasi user dari backend ke bentuk yang dipakai UI:
+ * { id, name, username, email, role_id, role (label tampilan) }
+ */
+function normalizeUser(raw, fallbackEmail = "") {
+  const roleName =
+    (typeof raw?.role === "object" ? raw.role?.name : raw?.role) ||
+    raw?.role_name;
+  return {
+    id: raw?.id,
+    name:
+      raw?.fullname || raw?.name || raw?.username || fallbackEmail || "User",
+    username: raw?.username || fallbackEmail,
+    email: raw?.email || fallbackEmail,
+    role_id: raw?.role_id,
+    role: roleLabel(raw?.role_id, roleName),
+  };
+}
+
+function clearStoredSession() {
+  localStorage.removeItem("maizefit_token");
+  localStorage.removeItem("maizefit_auth_user");
+}
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
@@ -11,23 +40,19 @@ export const AuthProvider = ({ children }) => {
       const token = localStorage.getItem("maizefit_token");
       // Jika token tidak ada atau sudah expired saat startup, tolak sesi
       if (!isTokenValid(token)) {
-        localStorage.removeItem("maizefit_token");
-        localStorage.removeItem("maizefit_auth_user");
+        clearStoredSession();
         return null;
       }
 
       const saved = localStorage.getItem("maizefit_auth_user");
       if (!saved) return null;
-      const parsed = JSON.parse(saved);
-      const roleName =
-        (typeof parsed?.role === "object" ? parsed.role?.name : parsed?.role) ||
-        parsed?.role_name ||
-        "User";
-      return {
-        ...parsed,
-        role: roleName,
-        name: parsed?.fullname || parsed?.name || parsed?.username || "User",
-      };
+      const parsed = normalizeUser(JSON.parse(saved));
+      // Sesi lama milik non-admin (mis. dari versi sebelumnya) tidak dipakai
+      if (!isAdmin(parsed)) {
+        clearStoredSession();
+        return null;
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -36,11 +61,11 @@ export const AuthProvider = ({ children }) => {
   const isAuthenticated = Boolean(user);
 
   /**
-   * LOGOUT — hapus token dan state user
+   * LOGOUT — hapus token dan state user.
+   * Backend (POST /auth/logout) tidak menyimpan sesi, jadi cukup di sisi client.
    */
   const logout = useCallback(() => {
-    localStorage.removeItem("maizefit_token");
-    localStorage.removeItem("maizefit_auth_user");
+    clearStoredSession();
     setUser(null);
   }, []);
 
@@ -72,7 +97,8 @@ export const AuthProvider = ({ children }) => {
   /**
    * LOGIN — POST /auth/login
    * Payload : { email, password }
-   * Response: { success, token, user: { id, name, email, role, ... } }
+   * Response: { success, message, data: { token, user: { id, fullname, username,
+   *             email, role_id, role: { id, name } } } }
    */
   const login = async (email, password) => {
     try {
@@ -93,29 +119,18 @@ export const AuthProvider = ({ children }) => {
 
       // BE mengembalikan payload di dalam `json.data` atau langsung di `json`
       const payload = json.data || json;
-      const rawUser = payload.user || {};
+      const loggedUser = normalizeUser(payload.user || {}, email);
       const token = payload.token || json.token;
+
+      // Web khusus admin: jangan simpan sesi untuk role lain
+      if (!isAdmin(loggedUser)) {
+        return { success: false, message: NON_ADMIN_MESSAGE };
+      }
 
       // Simpan token — dipakai otomatis oleh request() di api.js
       if (token) {
         localStorage.setItem("maizefit_token", token);
       }
-
-      // Normalisasi role: objek { id, name } atau string langsung
-      const roleName =
-        (typeof rawUser.role === "object" ? rawUser.role?.name : rawUser.role) ||
-        rawUser.role_name ||
-        "User";
-
-      // Normalisasi shape user
-      const loggedUser = {
-        id: rawUser.id,
-        name: rawUser.fullname || rawUser.name || rawUser.nama || rawUser.username || email,
-        username: rawUser.username || email,
-        email: rawUser.email || email,
-        role: roleName,
-        role_id: rawUser.role_id,
-      };
 
       setUser(loggedUser);
       return { success: true };
@@ -130,14 +145,22 @@ export const AuthProvider = ({ children }) => {
 
   /**
    * REGISTER — POST /auth/register
-   * Sesuaikan payload setelah endpoint tersedia
+   * Payload : { fullname, username, email, password, role_id }
+   * Pendaftaran lewat web selalu sebagai surveyor (role_id 2); akunnya
+   * dipakai di aplikasi mobile. Admin tidak bisa didaftarkan dari sini.
    */
-  const register = async (userData) => {
+  const register = async ({ fullname, username, email, password }) => {
     try {
       const res = await fetch(`${API_BASE_URL}/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(userData),
+        body: JSON.stringify({
+          fullname,
+          username,
+          email,
+          password,
+          role_id: SURVEYOR_ROLE_ID,
+        }),
       });
 
       const json = await res.json();

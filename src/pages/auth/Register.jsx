@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import {
   Leaf,
   BarChart3,
@@ -7,13 +7,13 @@ import {
   UserRound,
   LockKeyhole,
   UserCheck,
+  Mail,
 } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import { useAuth } from "../../context/AuthContext";
 import { useNotification } from "../../context/NotificationContext";
 
 export function Register({ onRegister, onLogin }) {
-  const navigate = useNavigate();
   const { register } = useAuth();
   const { showToast } = useNotification();
   const [error, setError] = useState("");
@@ -22,8 +22,9 @@ export function Register({ onRegister, onLogin }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     const form = e.target;
-    const name = form.name.value.trim();
+    const fullname = form.name.value.trim();
     const username = form.username.value.trim();
+    const email = form.email.value.trim();
     const password = form.password.value;
     const confirmPassword = form.confirmPassword.value;
 
@@ -44,9 +45,11 @@ export function Register({ onRegister, onLogin }) {
       return;
     }
 
+    // Akun dari web selalu didaftarkan sebagai surveyor (lihat AuthContext)
     const res = await register({
-      name,
+      fullname,
       username,
+      email,
       password,
     });
 
@@ -56,10 +59,7 @@ export function Register({ onRegister, onLogin }) {
     } else {
       setError("");
       setSuccess(true);
-      showToast("Pendaftaran akun berhasil! Mengalihkan ke login...", "success");
-      setTimeout(() => {
-        navigate("/login");
-      }, 1200);
+      showToast("Pendaftaran akun surveyor berhasil!", "success");
     }
   };
 
@@ -143,7 +143,10 @@ export function Register({ onRegister, onLogin }) {
 
             <div className="login-form-header">
               <h2>Buat Akun Baru</h2>
-              <p>Daftarkan diri Anda untuk mulai menggunakan MaizeFit.</p>
+              <p>
+                Daftar sebagai <strong>surveyor</strong> untuk menilai lahan
+                melalui aplikasi mobile MaizeFit.
+              </p>
             </div>
 
             {success ? (
@@ -156,9 +159,19 @@ export function Register({ onRegister, onLogin }) {
                   textAlign: "center",
                   fontWeight: 600,
                   marginBottom: "20px",
+                  lineHeight: 1.5,
                 }}
               >
-                Pendaftaran berhasil! Mengalihkan ke halaman login...
+                Pendaftaran berhasil! Akun surveyor Anda sudah aktif — silakan
+                masuk melalui aplikasi mobile MaizeFit.
+                <div style={{ marginTop: 12 }}>
+                  <Link
+                    to="/login"
+                    style={{ color: "var(--primary)", fontWeight: 600 }}
+                  >
+                    Kembali ke halaman masuk
+                  </Link>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleSubmit}>
@@ -183,6 +196,20 @@ export function Register({ onRegister, onLogin }) {
                       name="username"
                       type="text"
                       placeholder="Masukkan username"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label>Email</label>
+                  <div className="input-wrapper">
+                    <Mail className="input-icon-svg" size={20} />
+                    <input
+                      name="email"
+                      type="email"
+                      placeholder="Masukkan email"
+                      autoComplete="email"
                       required
                     />
                   </div>

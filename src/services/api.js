@@ -19,7 +19,10 @@ export function isTokenValid(token) {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return false;
-    const payload = JSON.parse(atob(parts[1]));
+    // Payload JWT memakai base64url ("-" dan "_"), sedangkan atob() hanya
+    // menerima base64 biasa — ubah dulu agar token tertentu tidak gagal dibaca.
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const payload = JSON.parse(atob(base64));
     if (!payload.exp) return true; // jika backend tidak menyertakan exp
     // payload.exp dalam satuan detik
     return payload.exp * 1000 > Date.now();
@@ -28,18 +31,28 @@ export function isTokenValid(token) {
   }
 }
 
+// Backend membalas token kedaluwarsa / tidak valid dengan 403 dan pesan ini
+// (bukan 401). 403 lain (mis. role tidak diizinkan) TIDAK membuat logout.
+const INVALID_TOKEN_MESSAGE = "Token tidak valid";
+
+/** Hapus sesi lokal dan beri tahu AuthContext agar kembali ke halaman login. */
+function expireSession() {
+  localStorage.removeItem("maizefit_token");
+  localStorage.removeItem("maizefit_auth_user");
+  window.dispatchEvent(new Event("maizefit_auth_expired"));
+}
+
 /**
  * HTTP request helper — otomatis menyertakan Authorization header
- * dan menangani expired token / 401 Unauthorized secara terpusat.
+ * dan menangani token kedaluwarsa secara terpusat.
+ * Jika gagal, melempar Error berisi pesan dari backend ({ success: false, message }).
  */
 export async function request(endpoint, options = {}) {
   const token = localStorage.getItem("maizefit_token");
 
   // Client-side interceptor: Jika token ada tetapi sudah expired, bersihkan dan redirect
   if (token && !isTokenValid(token)) {
-    localStorage.removeItem("maizefit_token");
-    localStorage.removeItem("maizefit_auth_user");
-    window.dispatchEvent(new Event("maizefit_auth_expired"));
+    expireSession();
     throw new Error("Sesi Anda telah berakhir. Silakan masuk kembali.");
   }
 
@@ -61,23 +74,38 @@ export async function request(endpoint, options = {}) {
   };
 
   try {
-    const res = await fetch(url, config);
+    let res;
+    try {
+      res = await fetch(url, config);
+    } catch {
+      // fetch hanya gagal di sini jika server tidak bisa dihubungi
+      throw new Error("Tidak dapat terhubung ke server.");
+    }
 
-    // Response interceptor: 401 Unauthorized / token revoked
-    if (res.status === 401) {
-      localStorage.removeItem("maizefit_token");
-      localStorage.removeItem("maizefit_auth_user");
-      window.dispatchEvent(new Event("maizefit_auth_expired"));
-      throw new Error("Sesi tidak valid atau telah berakhir.");
+    // Baca body sekali; backend selalu membalas JSON { success, message, data }
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      // body kosong / bukan JSON
+    }
+    const message = body?.message;
+
+    // Response interceptor: token ditolak backend → sesi berakhir
+    const tokenRejected =
+      res.status === 401 ||
+      (res.status === 403 && message?.includes(INVALID_TOKEN_MESSAGE));
+    if (tokenRejected) {
+      expireSession();
+      throw new Error("Sesi Anda telah berakhir. Silakan masuk kembali.");
     }
 
     if (!res.ok) {
-      const errorBody = await res.text();
-      throw new Error(
-        `HTTP ${res.status}: ${res.statusText} (${errorBody.slice(0, 100)})`,
-      );
+      const err = new Error(message || `HTTP ${res.status}: ${res.statusText}`);
+      err.status = res.status;
+      throw err;
     }
-    return await res.json();
+    return body;
   } catch (error) {
     console.error(`[API Error] ${options.method || "GET"} ${url}:`, error);
     throw error;
