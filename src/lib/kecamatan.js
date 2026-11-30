@@ -1,0 +1,37 @@
+/**
+ * Daftar 31 kecamatan di Kabupaten Jember — dipakai sebagai pilihan
+ * kolom `district` lahan (backend menyimpannya sebagai teks bebas).
+ */
+export const KECAMATAN_JEMBER = [
+  "Ajung",
+  "Ambulu",
+  "Arjasa",
+  "Balung",
+  "Bangsalsari",
+  "Gumukmas",
+  "Jelbuk",
+  "Jenggawah",
+  "Jombang",
+  "Kalisat",
+  "Kaliwates",
+  "Kencong",
+  "Ledokombo",
+  "Mayang",
+  "Mumbulsari",
+  "Pakusari",
+  "Panti",
+  "Patrang",
+  "Puger",
+  "Rambipuji",
+  "Semboro",
+  "Silo",
+  "Sukorambi",
+  "Sukowono",
+  "Sumberbaru",
+  "Sumberjambe",
+  "Sumbersari",
+  "Tanggul",
+  "Tempurejo",
+  "Umbulsari",
+  "Wuluhan",
+];

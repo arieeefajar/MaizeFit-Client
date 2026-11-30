@@ -186,6 +186,19 @@ const LAND_FETCH_LIMIT = 1000;
 
 export const landService = {
   getAll: async () => getData(`/lands?limit=${LAND_FETCH_LIMIT}`),
+
+  getById: async (id) => getData(`/lands/${id}`),
+
+  // payload: { farmer_name, district, area_size } — koordinat & evaluasi tidak bisa diubah.
+  // PUT membalas bentuk data yang berbeda (datar, tanpa surveyor), jadi ambil
+  // ulang detailnya agar halaman selalu menerima bentuk yang sama dengan getAll().
+  update: async (id, payload) => {
+    await sendData("PUT", `/lands/${id}`, payload);
+    return getData(`/lands/${id}`);
+  },
+
+  // Backend juga menghapus hasil evaluasi lahan ini
+  delete: async (id) => sendData("DELETE", `/lands/${id}`),
 };
 
 // ============================================================

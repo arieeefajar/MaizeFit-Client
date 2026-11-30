@@ -1,12 +1,16 @@
-import {
-  MapContainer,
-  TileLayer,
-  Marker,
-  Popup
-} from "react-leaflet";
+import { useEffect, useMemo, useState } from "react";
+import { MapContainer, TileLayer, Marker, Popup, useMap } from "react-leaflet";
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+
+import { landService } from "../services/api";
+import {
+  toNumber,
+  formatNumber,
+  suitabilityLabel,
+  suitabilityBadge,
+} from "../lib/format";
 
 // Icon marker
 const markerIcon = new L.Icon({
@@ -22,73 +26,77 @@ const markerIcon = new L.Icon({
   iconSize: [25, 41],
   iconAnchor: [12, 41],
   popupAnchor: [1, -34],
-  shadowSize: [41, 41]
+  shadowSize: [41, 41],
 });
 
-// DATA DUMMY LAHAN
-const dataLahan = [
-  {
-    id: 1,
-    nama: "Lahan Jember 01",
-    pemilik: "Petani 01",
-    kecamatan: "Sumbersari",
-    latitude: -8.1555,
-    longitude: 113.7222
-  },
-  {
-    id: 2,
-    nama: "Lahan Jember 02",
-    pemilik: "Petani 02",
-    kecamatan: "Patrang",
-    latitude: -8.1505,
-    longitude: 113.7085
-  },
-  {
-    id: 3,
-    nama: "Lahan Jember 03",
-    pemilik: "Petani 03",
-    kecamatan: "Kaliwates",
-    latitude: -8.1735,
-    longitude: 113.6965
-  },
-  {
-    id: 4,
-    nama: "Lahan Jember 04",
-    pemilik: "Petani 04",
-    kecamatan: "Ajung",
-    latitude: -8.1905,
-    longitude: 113.6905
-  },
-  {
-    id: 5,
-    nama: "Lahan Jember 05",
-    pemilik: "Petani 05",
-    kecamatan: "Pakusari",
-    latitude: -8.1355,
-    longitude: 113.7685
-  }
-];
+// Titik tengah sekitar Kabupaten Jember (dipakai jika belum ada lahan)
+const POSISI_AWAL = [-8.165, 113.715];
 
-function MapLahan() {
-  // Titik tengah sekitar Kabupaten Jember
-  const posisiAwal = [-8.165, 113.715];
+/**
+ * Ambil koordinat dari data lahan backend ({ coordinates: { latitude, longitude } },
+ * nilainya string DECIMAL). Lahan dengan koordinat tidak valid dilewati.
+ */
+function toMarkers(lands) {
+  return (lands || [])
+    .map((land) => ({
+      ...land,
+      lat: toNumber(land.coordinates?.latitude),
+      lng: toNumber(land.coordinates?.longitude),
+    }))
+    .filter(
+      (m) =>
+        m.lat !== null &&
+        m.lng !== null &&
+        Math.abs(m.lat) <= 90 &&
+        Math.abs(m.lng) <= 180,
+    );
+}
+
+// Atur zoom agar semua marker terlihat setiap kali data berubah
+function FitToMarkers({ markers }) {
+  const map = useMap();
+  useEffect(() => {
+    if (markers.length === 1) {
+      map.setView([markers[0].lat, markers[0].lng], 14);
+    } else if (markers.length > 1) {
+      map.fitBounds(
+        markers.map((m) => [m.lat, m.lng]),
+        { padding: [40, 40] },
+      );
+    }
+  }, [map, markers]);
+  return null;
+}
+
+/**
+ * Peta sebaran lahan.
+ * @param {Array} [lands] data lahan dari halaman pemanggil. Jika tidak
+ *   diberikan, komponen mengambil data sendiri dari /api/lands.
+ */
+function MapLahan({ lands }) {
+  const [fetched, setFetched] = useState([]);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (lands !== undefined) return; // data sudah disediakan pemanggil
+    landService
+      .getAll()
+      .then(setFetched)
+      .catch((err) => setError(err.message || "Gagal memuat data lahan."));
+  }, [lands]);
+
+  const markers = useMemo(
+    () => toMarkers(lands !== undefined ? lands : fetched),
+    [lands, fetched],
+  );
 
   return (
-    <div
-      style={{
-        width: "100%",
-        height: "500px"
-      }}
-    >
+    <div style={{ width: "100%", height: "500px", position: "relative" }}>
       <MapContainer
-        center={posisiAwal}
-        zoom={12}
-        style={{
-          width: "100%",
-          height: "100%"
-        }}
+        center={POSISI_AWAL}
+        zoom={11}
+        style={{ width: "100%", height: "100%" }}
       >
-
         {/* SATELLITE MAP */}
         <TileLayer
           attribution="Tiles &copy; Esri"
@@ -101,41 +109,52 @@ function MapLahan() {
           url="https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}"
         />
 
-        {/* MARKER 5 LAHAN */}
-        {dataLahan.map((lahan) => (
-          <Marker
-            key={lahan.id}
-            position={[
-              lahan.latitude,
-              lahan.longitude
-            ]}
-            icon={markerIcon}
-          >
+        <FitToMarkers markers={markers} />
+
+        {markers.map((m) => (
+          <Marker key={m.land_id} position={[m.lat, m.lng]} icon={markerIcon}>
             <Popup>
-              <div>
-                <strong>{lahan.nama}</strong>
-
+              <div style={{ lineHeight: 1.6 }}>
+                <strong>Lahan {m.farmer_name}</strong>
                 <br />
-
-                Pemilik: {lahan.pemilik}
-
+                Kecamatan: {m.district || "-"}
                 <br />
-
-                Kecamatan: {lahan.kecamatan}
-
+                Luas: {formatNumber(m.area_size)} ha
                 <br />
-
-                Latitude: {lahan.latitude}
-
+                Surveyor: {m.surveyor?.fullname || "-"}
                 <br />
-
-                Longitude: {lahan.longitude}
+                Kelas:{" "}
+                <span className={suitabilityBadge(m.evaluation?.suitability_class)}>
+                  {suitabilityLabel(m.evaluation?.suitability_class)}
+                </span>
+                <br />
+                Koordinat: {m.lat}, {m.lng}
               </div>
             </Popup>
           </Marker>
         ))}
-
       </MapContainer>
+
+      {error && (
+        <div
+          role="alert"
+          style={{
+            position: "absolute",
+            top: 12,
+            left: "50%",
+            transform: "translateX(-50%)",
+            zIndex: 1000,
+            background: "#fff",
+            color: "#b91c1c",
+            padding: "8px 14px",
+            borderRadius: 8,
+            fontSize: 13,
+            boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
+          }}
+        >
+          {error}
+        </div>
+      )}
     </div>
   );
 }

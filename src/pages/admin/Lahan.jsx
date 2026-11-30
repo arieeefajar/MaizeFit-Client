@@ -1,109 +1,135 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { MapPinned } from "lucide-react";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
-import { lahanService } from "../../services/api";
+import MapLahan from "../../components/MapLahan";
+import { landService } from "../../services/api";
 import { useNotification } from "../../context/NotificationContext";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
+import { KECAMATAN_JEMBER } from "../../lib/kecamatan";
+import {
+  formatNumber,
+  formatCoordinates,
+  formatDate,
+  toNumber,
+  suitabilityBadge,
+  SUITABILITY,
+  SUITABILITY_CLASSES,
+} from "../../lib/format";
 
-const EMPTY_FORM = {
-  nama: "",
-  latitude: "",
-  longitude: "",
-  pengguna: "",
-  alamat: "",
-};
+// Lahan baru hanya bisa dibuat surveyor lewat aplikasi mobile (POST /lands/evaluate
+// menjalankan model ML). Admin di web dapat melihat, mengedit info dasar, dan menghapus.
+
+const EMPTY_FORM = { farmer_name: "", district: "", area_size: "" };
+
+function validate(form) {
+  const name = form.farmer_name.trim();
+  if (!name) return "Nama petani wajib diisi.";
+  if (name.length > 100) return "Nama petani maksimal 100 karakter.";
+  if (!form.district) return "Kecamatan wajib dipilih.";
+  const area = toNumber(form.area_size);
+  if (area === null || area < 0) return "Luas lahan harus berupa angka 0 atau lebih.";
+  if (area > 99999999) return "Luas lahan terlalu besar.";
+  return "";
+}
 
 export function Lahan() {
   const { showToast } = useNotification();
   const [data, setData] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [editId, setEditId] = useState(null);
   const [search, setSearch] = useState("");
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [kelas, setKelas] = useState("");
+  const [editTarget, setEditTarget] = useState(null);
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   useEffect(() => {
-    lahanService
+    landService
       .getAll()
       .then(setData)
-      .catch(() => showToast("Gagal mengambil data lahan", "error"))
+      .catch((err) =>
+        showToast(err.message || "Gagal mengambil data lahan", "error"),
+      )
       .finally(() => setLoading(false));
   }, [showToast]);
 
-  const filtered = data.filter(
-    (l) =>
-      l.nama.toLowerCase().includes(search.toLowerCase()) ||
-      l.pengguna.toLowerCase().includes(search.toLowerCase()) ||
-      l.alamat.toLowerCase().includes(search.toLowerCase()),
-  );
+  // useMemo: array yang sama dipakai peta, jadi peta hanya menyesuaikan
+  // zoom saat data, pencarian, atau filter kelas berubah (bukan setiap render)
+  const filtered = useMemo(() => {
+    const keyword = search.toLowerCase();
+    return data.filter(
+      (l) =>
+        (!kelas || l.evaluation?.suitability_class === kelas) &&
+        [l.farmer_name, l.district, l.surveyor?.fullname].some((field) =>
+          (field || "").toLowerCase().includes(keyword),
+        ),
+    );
+  }, [data, search, kelas]);
+
+  // Opsi kecamatan: daftar resmi + nilai lama jika tidak ada di daftar
+  // (district berupa teks bebas di backend, bisa berasal dari aplikasi mobile)
+  const kecamatanOptions = useMemo(() => {
+    const current = editTarget?.district;
+    return current && !KECAMATAN_JEMBER.includes(current)
+      ? [current, ...KECAMATAN_JEMBER]
+      : KECAMATAN_JEMBER;
+  }, [editTarget]);
+
+  const openEdit = (land) => {
+    setEditTarget(land);
+    setFormData({
+      farmer_name: land.farmer_name || "",
+      district: land.district || "",
+      area_size: String(toNumber(land.area_size) ?? ""),
+    });
+  };
+  const closeForm = () => {
+    setEditTarget(null);
+    setFormData(EMPTY_FORM);
+  };
 
   const handleChange = (e) =>
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
 
-  const openCreate = () => {
-    setEditId(null);
-    setFormData(EMPTY_FORM);
-    setShowForm(true);
-  };
-  const openEdit = (l) => {
-    setEditId(l.id);
-    setFormData({
-      nama: l.nama,
-      latitude: l.latitude,
-      longitude: l.longitude,
-      pengguna: l.pengguna,
-      alamat: l.alamat,
-    });
-    setShowForm(true);
-  };
-  const closeForm = () => {
-    setShowForm(false);
-    setFormData(EMPTY_FORM);
-    setEditId(null);
-  };
-
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.nama.trim() || !formData.latitude || !formData.longitude) {
-      showToast("Nama, latitude, dan longitude wajib diisi.", "warning");
+    const invalid = validate(formData);
+    if (invalid) {
+      showToast(invalid, "warning");
       return;
     }
 
-    const payload = {
-      nama: formData.nama,
-      latitude: formData.latitude,
-      longitude: formData.longitude,
-      pengguna: formData.pengguna,
-      alamat: formData.alamat,
-    };
-
+    setSaving(true);
     try {
-      if (editId !== null) {
-        await lahanService.update(editId, payload);
-        setData((prev) =>
-          prev.map((l) => (l.id === editId ? { id: editId, ...payload } : l)),
-        );
-        showToast("Data lahan berhasil diperbarui!", "success");
-      } else {
-        const created = await lahanService.create(payload);
-        setData((prev) => [...prev, created]);
-        showToast("Lahan baru berhasil ditambahkan!", "success");
-      }
+      const updated = await landService.update(editTarget.land_id, {
+        farmer_name: formData.farmer_name.trim(),
+        district: formData.district,
+        area_size: toNumber(formData.area_size),
+      });
+      setData((prev) =>
+        prev.map((l) => (l.land_id === editTarget.land_id ? updated : l)),
+      );
+      showToast("Data lahan berhasil diperbarui!", "success");
       closeForm();
-    } catch {
-      showToast("Gagal menyimpan data lahan.", "error");
+    } catch (err) {
+      showToast(err.message || "Gagal menyimpan data lahan.", "error");
+    } finally {
+      setSaving(false);
     }
   };
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     try {
-      await lahanService.delete(deleteTarget.id);
-      setData((prev) => prev.filter((l) => l.id !== deleteTarget.id));
-      showToast(`Lahan "${deleteTarget.nama}" berhasil dihapus!`, "success");
-    } catch {
-      showToast("Gagal menghapus lahan.", "error");
+      await landService.delete(deleteTarget.land_id);
+      setData((prev) => prev.filter((l) => l.land_id !== deleteTarget.land_id));
+      showToast(
+        `Lahan milik "${deleteTarget.farmer_name}" berhasil dihapus!`,
+        "success",
+      );
+    } catch (err) {
+      showToast(err.message || "Gagal menghapus lahan.", "error");
     } finally {
       setDeleteTarget(null);
     }
@@ -115,15 +141,26 @@ export function Lahan() {
         <div className="data-toolbar">
           <span className="data-toolbar-title">Data Lahan</span>
           <div className="data-toolbar-right">
+            <select
+              className="modal-select"
+              style={{ width: 190 }}
+              value={kelas}
+              onChange={(e) => setKelas(e.target.value)}
+              aria-label="Filter kelas kesesuaian"
+            >
+              <option value="">Semua kelas</option>
+              {SUITABILITY_CLASSES.map((c) => (
+                <option key={c} value={c}>
+                  {c} · {SUITABILITY[c].label}
+                </option>
+              ))}
+            </select>
             <Input
               className="data-search"
-              placeholder="Cari lahan / pemilik / alamat..."
+              placeholder="Cari petani / kecamatan / surveyor..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
-            <Button className="data-add-button" onClick={openCreate}>
-              + Tambah
-            </Button>
           </div>
         </div>
 
@@ -132,32 +169,45 @@ export function Lahan() {
             <thead>
               <tr>
                 <th style={{ width: 48 }}>ID</th>
-                <th>Nama Lahan</th>
-                <th>Latitude</th>
-                <th>Longitude</th>
-                <th>Pengguna</th>
-                <th>Alamat</th>
+                <th>Petani</th>
+                <th>Kecamatan</th>
+                <th>Luas (ha)</th>
+                <th>Koordinat</th>
+                <th>Surveyor</th>
+                <th>Kelas</th>
+                <th>Tgl. Survei</th>
                 <th style={{ width: 140 }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="7" className="data-empty">
+                  <td colSpan="9" className="data-empty">
                     Memuat data...
                   </td>
                 </tr>
               ) : filtered.length > 0 ? (
                 filtered.map((l) => (
-                  <tr key={l.id}>
-                    <td>{l.id}</td>
+                  <tr key={l.land_id}>
+                    <td>{l.land_id}</td>
                     <td>
-                      <strong>{l.nama}</strong>
+                      <strong>{l.farmer_name}</strong>
                     </td>
-                    <td>{l.latitude}</td>
-                    <td>{l.longitude}</td>
-                    <td>{l.pengguna}</td>
-                    <td>{l.alamat}</td>
+                    <td>{l.district || "-"}</td>
+                    <td>{formatNumber(l.area_size)}</td>
+                    <td style={{ whiteSpace: "nowrap", fontSize: 13 }}>
+                      {formatCoordinates(l.coordinates)}
+                    </td>
+                    <td>{l.surveyor?.fullname || "-"}</td>
+                    <td>
+                      <span
+                        className={suitabilityBadge(l.evaluation?.suitability_class)}
+                        title={l.evaluation?.limiting_factor || ""}
+                      >
+                        {l.evaluation?.suitability_class || "—"}
+                      </span>
+                    </td>
+                    <td>{formatDate(l.created_at)}</td>
                     <td>
                       <div className="data-action">
                         <Button
@@ -180,8 +230,10 @@ export function Lahan() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" className="data-empty">
-                    Tidak ada data lahan.
+                  <td colSpan="9" className="data-empty">
+                    {data.length === 0
+                      ? "Belum ada data lahan. Lahan ditambahkan surveyor melalui aplikasi mobile."
+                      : "Tidak ada lahan yang cocok dengan pencarian."}
                   </td>
                 </tr>
               )}
@@ -190,24 +242,36 @@ export function Lahan() {
         </div>
       </div>
 
-      {showForm && (
+      {/* Peta — mengikuti pencarian & filter di tabel */}
+      <section className="map-placeholder" style={{ marginTop: 20 }}>
+        <div className="map-header">
+          <div className="map-title">
+            <MapPinned size={18} strokeWidth={2} />
+            <h3>Peta Lahan ({filtered.length})</h3>
+          </div>
+        </div>
+        <div className="map-container">
+          <MapLahan lands={filtered} />
+        </div>
+      </section>
+
+      {editTarget && (
         <div className="modal-backdrop">
           <div className="modal-card">
             <div className="modal-header">
-              <h3>{editId !== null ? "Edit Lahan" : "Tambah Lahan"}</h3>
+              <h3>Edit Lahan #{editTarget.land_id}</h3>
               <button type="button" className="modal-close" onClick={closeForm}>
                 ✕
               </button>
             </div>
-            <form onSubmit={handleSubmit}>
+            <form onSubmit={handleSubmit} noValidate>
               <div className="modal-field">
-                <label>Nama Lahan</label>
+                <label>Nama Petani</label>
                 <Input
-                  name="nama"
-                  placeholder="Contoh: Lahan Jagung Sumbersari A"
-                  value={formData.nama}
+                  name="farmer_name"
+                  placeholder="Nama pemilik lahan"
+                  value={formData.farmer_name}
                   onChange={handleChange}
-                  required
                 />
               </div>
               <div
@@ -218,50 +282,50 @@ export function Lahan() {
                 }}
               >
                 <div className="modal-field">
-                  <label>Latitude</label>
-                  <Input
-                    name="latitude"
-                    placeholder="-8.155500"
-                    value={formData.latitude}
+                  <label>Kecamatan</label>
+                  <select
+                    name="district"
+                    value={formData.district}
                     onChange={handleChange}
-                    required
-                  />
+                    className="modal-select"
+                  >
+                    <option value="">Pilih kecamatan</option>
+                    {kecamatanOptions.map((k) => (
+                      <option key={k} value={k}>
+                        {k}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div className="modal-field">
-                  <label>Longitude</label>
+                  <label>Luas (ha)</label>
                   <Input
-                    name="longitude"
-                    placeholder="113.722200"
-                    value={formData.longitude}
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    name="area_size"
+                    placeholder="1.5"
+                    value={formData.area_size}
                     onChange={handleChange}
-                    required
                   />
                 </div>
               </div>
-              <div className="modal-field">
-                <label>Pemilik / Pengguna</label>
-                <Input
-                  name="pengguna"
-                  placeholder="Username pemilik lahan"
-                  value={formData.pengguna}
-                  onChange={handleChange}
-                />
-              </div>
-              <div className="modal-field">
-                <label>Alamat</label>
-                <Input
-                  name="alamat"
-                  placeholder="Alamat lengkap lahan"
-                  value={formData.alamat}
-                  onChange={handleChange}
-                />
-              </div>
+              <p
+                style={{
+                  fontSize: 12,
+                  color: "var(--text-secondary)",
+                  margin: "4px 0 0",
+                }}
+              >
+                Koordinat ({formatCoordinates(editTarget.coordinates)}) dan hasil
+                evaluasi tidak dapat diubah dari sini.
+              </p>
               <div className="modal-actions">
                 <Button type="button" variant="outline" onClick={closeForm}>
                   Batal
                 </Button>
-                <Button type="submit">
-                  {editId !== null ? "Simpan" : "Tambah"}
+                <Button type="submit" disabled={saving}>
+                  {saving ? "Menyimpan..." : "Simpan"}
                 </Button>
               </div>
             </form>
@@ -272,7 +336,7 @@ export function Lahan() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Hapus Lahan"
-        message={`Hapus lahan "${deleteTarget?.nama}"? Data koordinat dan riwayat terkait akan terhapus.`}
+        message={`Hapus lahan milik "${deleteTarget?.farmer_name}" (${deleteTarget?.district})? Hasil evaluasi lahan ini juga akan terhapus. Tindakan ini tidak dapat dibatalkan.`}
         confirmText="Hapus"
         onConfirm={confirmDelete}
         onClose={() => setDeleteTarget(null)}
