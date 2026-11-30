@@ -1,31 +1,69 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
-import { userService } from "../../services/api";
+import { userService, landService } from "../../services/api";
 import { useNotification } from "../../context/NotificationContext";
+import { SURVEYOR_ROLE_ID } from "../../lib/roles";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 
-const EMPTY_FORM = { nama: "", username: "", role_id: "" };
+// Halaman ini mengelola akun surveyor. Backend (GET /users) memang hanya
+// menampilkan user ber-role "surveyor", jadi user baru selalu dibuat
+// dengan role surveyor agar tetap muncul di daftar.
 
-function validateField(name, value) {
-  if (name === "nama") {
-    if (!value.trim()) return "Nama wajib diisi.";
-    if (value.trim().length < 3) return "Nama minimal 3 karakter.";
+const EMPTY_FORM = {
+  fullname: "",
+  username: "",
+  email: "",
+  password: "",
+  phone: "",
+  address: "",
+};
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const PHONE_REGEX = /^[0-9+\-\s]{8,20}$/;
+const MIN_PASSWORD_LENGTH = 6;
+
+/**
+ * Validasi satu field. Saat edit (isEdit = true): password tidak dipakai,
+ * no. HP dan alamat boleh kosong (sesuai PUT /users/:id).
+ */
+function validateField(name, value, isEdit) {
+  const v = (value || "").trim();
+  switch (name) {
+    case "fullname":
+      if (!v) return "Nama lengkap wajib diisi.";
+      if (v.length < 3) return "Nama lengkap minimal 3 karakter.";
+      return "";
+    case "username":
+      if (!v) return "Username wajib diisi.";
+      if (v.length < 3) return "Username minimal 3 karakter.";
+      return "";
+    case "email":
+      if (!v) return "Email wajib diisi.";
+      if (!EMAIL_REGEX.test(v)) return "Format email tidak valid.";
+      return "";
+    case "password":
+      if (isEdit) return "";
+      if (!value) return "Password wajib diisi.";
+      if (value.length < MIN_PASSWORD_LENGTH)
+        return `Password minimal ${MIN_PASSWORD_LENGTH} karakter.`;
+      return "";
+    case "phone":
+      if (!v) return isEdit ? "" : "No. HP wajib diisi.";
+      if (!PHONE_REGEX.test(v)) return "No. HP hanya berisi angka (8–20 digit).";
+      return "";
+    case "address":
+      if (!v && !isEdit) return "Alamat wajib diisi.";
+      return "";
+    default:
+      return "";
   }
-  if (name === "username") {
-    if (!value.trim()) return "Username wajib diisi.";
-    if (value.trim().length < 3) return "Username minimal 3 karakter.";
-  }
-  if (name === "role_id") {
-    if (!value) return "Role wajib dipilih.";
-  }
-  return "";
 }
 
-function validateAll(formData) {
+function validateAll(formData, isEdit) {
   const errors = {};
   for (const key of Object.keys(formData)) {
-    const err = validateField(key, formData[key]);
+    const err = validateField(key, formData[key], isEdit);
     if (err) errors[key] = err;
   }
   return errors;
@@ -34,6 +72,7 @@ function validateAll(formData) {
 export function User() {
   const { showToast } = useNotification();
   const [dataUser, setDataUser] = useState([]);
+  const [lands, setLands] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [editId, setEditId] = useState(null);
@@ -43,26 +82,50 @@ export function User() {
   const [errors, setErrors] = useState({});
   const [touched, setTouched] = useState({});
 
+  const isEdit = editId !== null;
+
   useEffect(() => {
     userService
       .getAll()
       .then(setDataUser)
-      .catch(() => showToast("Gagal mengambil data pengguna", "error"))
+      .catch((err) =>
+        showToast(err.message || "Gagal mengambil data pengguna", "error"),
+      )
       .finally(() => setLoading(false));
+
+    // Untuk menghitung jumlah lahan per surveyor (info sebelum menghapus)
+    landService
+      .getAll()
+      .then(setLands)
+      .catch((err) =>
+        showToast(err.message || "Gagal mengambil data lahan", "error"),
+      );
   }, [showToast]);
 
-  const filtered = dataUser.filter(
-    (u) =>
-      u.nama.toLowerCase().includes(search.toLowerCase()) ||
-      u.username.toLowerCase().includes(search.toLowerCase()) ||
-      String(u.role_id).includes(search),
+  const landCountByUser = useMemo(() => {
+    const counts = {};
+    for (const land of lands) {
+      const id = land.surveyor?.id;
+      if (id != null) counts[id] = (counts[id] || 0) + 1;
+    }
+    return counts;
+  }, [lands]);
+
+  const keyword = search.toLowerCase();
+  const filtered = dataUser.filter((u) =>
+    [u.fullname, u.username, u.email, u.phone, u.address].some((field) =>
+      (field || "").toLowerCase().includes(keyword),
+    ),
   );
 
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
     if (touched[name]) {
-      setErrors((prev) => ({ ...prev, [name]: validateField(name, value) }));
+      setErrors((prev) => ({
+        ...prev,
+        [name]: validateField(name, value, isEdit),
+      }));
     }
   };
 
@@ -77,9 +140,12 @@ export function User() {
   const openEdit = (user) => {
     setEditId(user.id);
     setFormData({
-      nama: user.nama,
-      username: user.username,
-      role_id: String(user.role_id),
+      fullname: user.fullname || "",
+      username: user.username || "",
+      email: user.email || "",
+      password: "",
+      phone: user.phone || "",
+      address: user.address || "",
     });
     setErrors({});
     setTouched({});
@@ -94,37 +160,39 @@ export function User() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    const allTouched = Object.fromEntries(
-      Object.keys(EMPTY_FORM).map((k) => [k, true]),
-    );
-    setTouched(allTouched);
-    const errs = validateAll(formData);
+    setTouched(Object.fromEntries(Object.keys(EMPTY_FORM).map((k) => [k, true])));
+    const errs = validateAll(formData, isEdit);
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       return;
     }
 
     const payload = {
-      nama: formData.nama,
-      username: formData.username,
-      role_id: Number(formData.role_id),
+      fullname: formData.fullname.trim(),
+      username: formData.username.trim(),
+      email: formData.email.trim(),
+      phone: formData.phone.trim(),
+      address: formData.address.trim(),
     };
 
     try {
-      if (editId !== null) {
-        await userService.update(editId, payload);
-        setDataUser((prev) =>
-          prev.map((u) => (u.id === editId ? { id: editId, ...payload } : u)),
-        );
+      if (isEdit) {
+        // role_id tidak dikirim → backend mempertahankan role yang sekarang
+        const updated = await userService.update(editId, payload);
+        setDataUser((prev) => prev.map((u) => (u.id === editId ? updated : u)));
         showToast("Pengguna berhasil diperbarui!", "success");
       } else {
-        const created = await userService.create(payload);
+        const created = await userService.create({
+          ...payload,
+          password: formData.password,
+          role_id: SURVEYOR_ROLE_ID,
+        });
         setDataUser((prev) => [...prev, created]);
-        showToast("Pengguna baru berhasil ditambahkan!", "success");
+        showToast("Surveyor baru berhasil ditambahkan!", "success");
       }
       closeForm();
-    } catch {
-      showToast("Gagal menyimpan pengguna.", "error");
+    } catch (err) {
+      showToast(err.message || "Gagal menyimpan pengguna.", "error");
     }
   };
 
@@ -133,24 +201,40 @@ export function User() {
     try {
       await userService.delete(deleteTarget.id);
       setDataUser((prev) => prev.filter((u) => u.id !== deleteTarget.id));
-      showToast(`Pengguna "${deleteTarget.nama}" berhasil dihapus!`, "success");
-    } catch {
-      showToast("Gagal menghapus pengguna.", "error");
+      setLands((prev) => prev.filter((l) => l.surveyor?.id !== deleteTarget.id));
+      showToast(
+        `Pengguna "${deleteTarget.fullname}" berhasil dihapus!`,
+        "success",
+      );
+    } catch (err) {
+      showToast(err.message || "Gagal menghapus pengguna.", "error");
     } finally {
       setDeleteTarget(null);
     }
   };
+
+  const deleteLandCount = deleteTarget ? landCountByUser[deleteTarget.id] || 0 : 0;
+  const deleteMessage = deleteTarget
+    ? deleteLandCount > 0
+      ? `Hapus pengguna "${deleteTarget.fullname}"? ${deleteLandCount} data lahan beserta hasil evaluasinya milik surveyor ini JUGA AKAN TERHAPUS. Tindakan ini tidak dapat dibatalkan.`
+      : `Hapus pengguna "${deleteTarget.fullname}"? Tindakan ini tidak dapat dibatalkan.`
+    : "";
+
+  const fieldError = (name) =>
+    touched[name] && errors[name] ? (
+      <span className="form-error">{errors[name]}</span>
+    ) : null;
 
   return (
     <div className="data-page">
       <div className="data-table-card">
         {/* Toolbar */}
         <div className="data-toolbar">
-          <span className="data-toolbar-title">Data Pengguna</span>
+          <span className="data-toolbar-title">Data Pengguna (Surveyor)</span>
           <div className="data-toolbar-right">
             <Input
               className="data-search"
-              placeholder="Cari nama / username..."
+              placeholder="Cari nama / username / email..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
@@ -168,14 +252,17 @@ export function User() {
                 <th style={{ width: 56 }}>ID</th>
                 <th>Nama Lengkap</th>
                 <th>Username</th>
-                <th style={{ width: 140 }}>Role</th>
+                <th>Email</th>
+                <th>No. HP</th>
+                <th>Alamat</th>
+                <th style={{ width: 70 }}>Lahan</th>
                 <th style={{ width: 140 }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="5" className="data-empty">
+                  <td colSpan="8" className="data-empty">
                     Memuat data...
                   </td>
                 </tr>
@@ -184,14 +271,13 @@ export function User() {
                   <tr key={user.id}>
                     <td>{user.id}</td>
                     <td>
-                      <strong>{user.nama}</strong>
+                      <strong>{user.fullname}</strong>
                     </td>
                     <td>{user.username}</td>
-                    <td>
-                      <span className="badge badge-primary">
-                        Role {user.role_id}
-                      </span>
-                    </td>
+                    <td>{user.email}</td>
+                    <td>{user.phone || "-"}</td>
+                    <td>{user.address || "-"}</td>
+                    <td>{landCountByUser[user.id] || 0}</td>
                     <td>
                       <div className="data-action">
                         <Button
@@ -214,7 +300,7 @@ export function User() {
                 ))
               ) : (
                 <tr>
-                  <td colSpan="5" className="data-empty">
+                  <td colSpan="8" className="data-empty">
                     Tidak ada data pengguna.
                   </td>
                 </tr>
@@ -229,7 +315,7 @@ export function User() {
         <div className="modal-backdrop">
           <div className="modal-card">
             <div className="modal-header">
-              <h3>{editId !== null ? "Edit Pengguna" : "Tambah Pengguna"}</h3>
+              <h3>{isEdit ? "Edit Pengguna" : "Tambah Surveyor"}</h3>
               <button type="button" className="modal-close" onClick={closeForm}>
                 ✕
               </button>
@@ -238,52 +324,88 @@ export function User() {
               <div className="modal-field">
                 <label>Nama Lengkap</label>
                 <Input
-                  name="nama"
-                  value={formData.nama}
+                  name="fullname"
+                  value={formData.fullname}
                   onChange={handleChange}
                   placeholder="Masukkan nama lengkap"
                 />
-                {touched.nama && errors.nama && (
-                  <span className="form-error">{errors.nama}</span>
-                )}
+                {fieldError("fullname")}
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "1fr 1fr",
+                  gap: 12,
+                }}
+              >
+                <div className="modal-field">
+                  <label>Username</label>
+                  <Input
+                    name="username"
+                    value={formData.username}
+                    onChange={handleChange}
+                    placeholder="Masukkan username"
+                  />
+                  {fieldError("username")}
+                </div>
+                <div className="modal-field">
+                  <label>No. HP</label>
+                  <Input
+                    name="phone"
+                    value={formData.phone}
+                    onChange={handleChange}
+                    placeholder="08xxxxxxxxxx"
+                    inputMode="tel"
+                  />
+                  {fieldError("phone")}
+                </div>
               </div>
               <div className="modal-field">
-                <label>Username</label>
+                <label>Email</label>
                 <Input
-                  name="username"
-                  value={formData.username}
+                  name="email"
+                  type="email"
+                  value={formData.email}
                   onChange={handleChange}
-                  placeholder="Masukkan username"
+                  placeholder="Masukkan email"
+                  autoComplete="off"
                 />
-                {touched.username && errors.username && (
-                  <span className="form-error">{errors.username}</span>
-                )}
+                {fieldError("email")}
               </div>
+              {!isEdit && (
+                <div className="modal-field">
+                  <label>Password</label>
+                  <Input
+                    name="password"
+                    type="password"
+                    value={formData.password}
+                    onChange={handleChange}
+                    placeholder={`Minimal ${MIN_PASSWORD_LENGTH} karakter`}
+                    autoComplete="new-password"
+                  />
+                  {fieldError("password")}
+                </div>
+              )}
               <div className="modal-field">
-                <label>Peran / Role</label>
-                <select
-                  name="role_id"
-                  value={formData.role_id}
+                <label>Alamat</label>
+                <Input
+                  name="address"
+                  value={formData.address}
                   onChange={handleChange}
-                  className="modal-select"
-                >
-                  <option value="">Pilih Role</option>
-                  <option value="1">1 — Administrator</option>
-                  <option value="2">2 — Pakar Pertanian</option>
-                  <option value="3">3 — Petugas Lapangan</option>
-                  <option value="4">4 — Petani</option>
-                </select>
-                {touched.role_id && errors.role_id && (
-                  <span className="form-error">{errors.role_id}</span>
-                )}
+                  placeholder="Alamat lengkap"
+                />
+                {fieldError("address")}
               </div>
+              <p style={{ fontSize: 12, color: "var(--text-secondary)", margin: "4px 0 0" }}>
+                {isEdit
+                  ? "Password tidak dapat diubah dari halaman ini."
+                  : "Akun baru dibuat dengan role Surveyor dan digunakan di aplikasi mobile MaizeFit."}
+              </p>
               <div className="modal-actions">
                 <Button type="button" variant="outline" onClick={closeForm}>
                   Batal
                 </Button>
-                <Button type="submit">
-                  {editId !== null ? "Simpan" : "Tambah"}
-                </Button>
+                <Button type="submit">{isEdit ? "Simpan" : "Tambah"}</Button>
               </div>
             </form>
           </div>
@@ -293,7 +415,7 @@ export function User() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Hapus Pengguna"
-        message={`Hapus pengguna "${deleteTarget?.nama}"? Tindakan ini tidak dapat dibatalkan.`}
+        message={deleteMessage}
         confirmText="Hapus"
         onConfirm={confirmDelete}
         onClose={() => setDeleteTarget(null)}

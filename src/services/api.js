@@ -121,66 +121,71 @@ function nextId(list) {
 }
 
 // ============================================================
-// USER SERVICE
+// Helper backend — semua endpoint membalas { success, message, data }
 // ============================================================
-let MOCK_USERS = [
-  { id: 1, nama: "Admin MaizeFit", username: "admin", role_id: 1 },
-  { id: 2, nama: "Budi Santoso", username: "budi", role_id: 3 },
-  { id: 3, nama: "Siti Rahayu", username: "siti", role_id: 4 },
-];
+const getData = async (endpoint) => (await request(endpoint)).data;
+
+const sendData = async (method, endpoint, payload) =>
+  (
+    await request(endpoint, {
+      method,
+      ...(payload !== undefined && { body: JSON.stringify(payload) }),
+    })
+  ).data;
+
+// ============================================================
+// USER SERVICE — /api/users
+// Catatan backend: GET hanya mengembalikan user ber-role "surveyor".
+// Data: { id, fullname, username, email, phone, address, role_id, role_name }
+// ============================================================
+
+// PUT /users/:id membalas role sebagai objek { id, name } (bukan role_name)
+function normalizeUser(user) {
+  if (!user) return user;
+  const { role, ...rest } = user;
+  return { ...rest, role_name: rest.role_name ?? role?.name };
+}
 
 export const userService = {
-  getAll: async () => Promise.resolve([...MOCK_USERS]),
+  getAll: async () => (await getData("/users")).map(normalizeUser),
 
-  create: async (payload) => {
-    const newUser = { id: nextId(MOCK_USERS), ...payload };
-    MOCK_USERS = [...MOCK_USERS, newUser];
-    return Promise.resolve(newUser);
-  },
+  // payload: { fullname, username, email, password, phone, address, role_id }
+  create: async (payload) =>
+    normalizeUser(await sendData("POST", "/users", payload)),
 
-  update: async (id, payload) => {
-    MOCK_USERS = MOCK_USERS.map((u) =>
-      u.id === id ? { ...u, ...payload } : u,
-    );
-    return Promise.resolve({ id, ...payload });
-  },
+  // payload: { fullname, username, email, phone, address }
+  // (password tidak bisa diubah lewat endpoint ini)
+  update: async (id, payload) =>
+    normalizeUser(await sendData("PUT", `/users/${id}`, payload)),
 
-  delete: async (id) => {
-    MOCK_USERS = MOCK_USERS.filter((u) => u.id !== id);
-    return Promise.resolve({ success: true });
-  },
+  // Backend juga menghapus semua lahan & evaluasi milik user ini (ON DELETE CASCADE)
+  delete: async (id) => sendData("DELETE", `/users/${id}`),
 };
 
 // ============================================================
-// ROLE SERVICE
+// ROLE SERVICE — /api/roles
+// Catatan backend: GET tidak menampilkan role "admin".
+// Data: { id, role_name, created_at }
 // ============================================================
-let MOCK_ROLES = [
-  { id: 1, name: "Administrator" },
-  { id: 2, name: "Pakar Pertanian" },
-  { id: 3, name: "Petugas Lapangan" },
-  { id: 4, name: "Petani" },
-];
-
 export const roleService = {
-  getAll: async () => Promise.resolve([...MOCK_ROLES]),
+  getAll: async () => getData("/roles"),
+  create: async (payload) => sendData("POST", "/roles", payload), // { role_name }
+  update: async (id, payload) => sendData("PUT", `/roles/${id}`, payload), // { role_name }
+  delete: async (id) => sendData("DELETE", `/roles/${id}`),
+};
 
-  create: async (payload) => {
-    const newRole = { id: nextId(MOCK_ROLES), ...payload };
-    MOCK_ROLES = [...MOCK_ROLES, newRole];
-    return Promise.resolve(newRole);
-  },
+// ============================================================
+// LAND SERVICE — /api/lands (khusus admin)
+// Backend memakai pagination dengan default 10 data dan tidak mengirim info
+// jumlah halaman, jadi minta limit besar agar semua lahan terambil.
+// Data: { land_id, farmer_name, district, coordinates: { latitude, longitude },
+//         area_size, created_at, surveyor: { id, fullname, username },
+//         evaluation: { suitability_class, limiting_factor, ph, soc, cec, sand, silt, clay } }
+// ============================================================
+const LAND_FETCH_LIMIT = 1000;
 
-  update: async (id, payload) => {
-    MOCK_ROLES = MOCK_ROLES.map((r) =>
-      r.id === id ? { ...r, ...payload } : r,
-    );
-    return Promise.resolve({ id, ...payload });
-  },
-
-  delete: async (id) => {
-    MOCK_ROLES = MOCK_ROLES.filter((r) => r.id !== id);
-    return Promise.resolve({ success: true });
-  },
+export const landService = {
+  getAll: async () => getData(`/lands?limit=${LAND_FETCH_LIMIT}`),
 };
 
 // ============================================================
@@ -613,6 +618,7 @@ export const riwayatService = {
 const apiServices = {
   userService,
   roleService,
+  landService,
   kecamatanService,
   lahanService,
   indikatorService,
