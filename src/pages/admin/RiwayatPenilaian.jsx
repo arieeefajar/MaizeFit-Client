@@ -11,21 +11,62 @@ import {
   SUITABILITY,
   SUITABILITY_CLASSES,
 } from "../../lib/format";
-import { soilTexture } from "../../lib/soil";
+import { evaluateSoilParameters } from "../../lib/soil";
 
 // Riwayat penilaian = hasil evaluasi model ML yang tersimpan bersama setiap
 // lahan (tabel land_evaluations). Evaluasi baru dibuat surveyor lewat aplikasi
 // mobile; untuk menghapusnya, hapus lahannya di halaman Lahan.
 
-// Parameter tanah dari SoilGrids yang dipakai model (satuan sesuai predict.py)
-const SOIL_PARAMS = [
-  { key: "ph", label: "pH H₂O", unit: "" },
-  { key: "soc", label: "C-Organik", unit: "g/kg" },
-  { key: "cec", label: "KTK (CEC)", unit: "cmol/kg" },
-  { key: "sand", label: "Pasir", unit: "%" },
-  { key: "silt", label: "Debu", unit: "%" },
-  { key: "clay", label: "Liat", unit: "%" },
+// Warna aksen kartu parameter per kelas
+const CLASS_ACCENT = { S1: "#16a34a", S2: "#d97706", S3: "#dc2626", N: "#dc2626" };
+
+// Fraksi tanah (persen) dari SoilGrids
+const FRACTIONS = [
+  { key: "sand", label: "Pasir (Sand)" },
+  { key: "silt", label: "Debu (Silt)" },
+  { key: "clay", label: "Liat (Clay)" },
 ];
+
+/** Kartu satu parameter tanah: nilai, kelas, keterangan, dan tanda faktor pembatas. */
+function SoilParamCard({ param }) {
+  const accent = CLASS_ACCENT[param.kelas] || "var(--border)";
+  const isNumber = typeof param.value === "number";
+  return (
+    <div
+      style={{
+        border: "1px solid var(--border)",
+        borderLeft: `4px solid ${accent}`,
+        borderRadius: 10,
+        padding: "10px 12px",
+        background: "var(--surface)",
+        minWidth: 0,
+      }}
+    >
+      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+        {param.label}
+      </div>
+      <div style={{ fontSize: 17, fontWeight: 700, margin: "2px 0 6px" }}>
+        {isNumber ? formatNumber(param.value, 2, 2) : param.value}
+        {param.unit && (param.unit === "%" ? "%" : ` ${param.unit}`)}
+        {param.extra && (
+          <span
+            style={{ fontSize: 13, fontWeight: 500, color: "var(--text-secondary)" }}
+          >
+            {" "}
+            ({formatNumber(param.extra.value, 2, 2)} {param.extra.unit})
+          </span>
+        )}
+      </div>
+      <b
+        className={suitabilityBadge(param.kelas)}
+        style={{ whiteSpace: "normal" }}
+      >
+        {param.kelas} · {param.status}
+        {param.isLimiting && " — Faktor Pembatas"}
+      </b>
+    </div>
+  );
+}
 
 export function RiwayatPenilaian() {
   const { showToast } = useNotification();
@@ -63,13 +104,7 @@ export function RiwayatPenilaian() {
   }, [evaluated, search, kelas]);
 
   const selectedClass = selected?.evaluation?.suitability_class;
-  const selectedTexture = selected
-    ? soilTexture(
-        selected.evaluation.sand,
-        selected.evaluation.silt,
-        selected.evaluation.clay,
-      )
-    : null;
+  const soilEval = selected ? evaluateSoilParameters(selected.evaluation) : null;
 
   return (
     <div className="data-page">
@@ -169,7 +204,7 @@ export function RiwayatPenilaian() {
       {/* Modal Detail */}
       {selected && (
         <div className="modal-backdrop">
-          <div className="modal-card">
+          <div className="modal-card" style={{ maxWidth: 640 }}>
             <div className="modal-header">
               <h3>Detail Penilaian Lahan #{selected.land_id}</h3>
               <button
@@ -204,28 +239,52 @@ export function RiwayatPenilaian() {
               <div className="detail-item">
                 <span>Kelas Kesesuaian</span>
                 <strong>
-                  <span className={suitabilityBadge(selectedClass)}>
+                  <b className={suitabilityBadge(selectedClass)}>
                     {selectedClass}
                     {SUITABILITY[selectedClass]
                       ? ` · ${SUITABILITY[selectedClass].label}`
                       : ""}
-                  </span>
+                  </b>
                 </strong>
               </div>
               <div className="detail-item">
-                <span>Parameter Tanah (SoilGrids)</span>
-                <strong style={{ fontWeight: 500 }}>
-                  {SOIL_PARAMS.map((p) => (
-                    <span key={p.key} style={{ display: "inline-block", marginRight: 14 }}>
-                      {p.label}: <b>{formatNumber(selected.evaluation[p.key])}</b>
-                      {p.unit && ` ${p.unit}`}
-                    </span>
+                <span>Parameter Sifat Tanah (SoilGrids, 0–30 cm)</span>
+                {soilEval ? (
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                      gap: 10,
+                      marginTop: 6,
+                    }}
+                  >
+                    {soilEval.params.map((p) => (
+                      <SoilParamCard key={p.key} param={p} />
+                    ))}
+                  </div>
+                ) : (
+                  <strong>Data parameter tanah tidak lengkap.</strong>
+                )}
+              </div>
+              <div className="detail-item">
+                <span>Distribusi Fraksi Tanah</span>
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "repeat(3, 1fr)",
+                    textAlign: "center",
+                    marginTop: 6,
+                  }}
+                >
+                  {FRACTIONS.map((f) => (
+                    <div key={f.key}>
+                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                        {f.label}
+                      </div>
+                      <strong>{formatNumber(selected.evaluation[f.key], 1)}%</strong>
+                    </div>
                   ))}
-                </strong>
-              </div>
-              <div className="detail-item">
-                <span>Tekstur Tanah (USDA)</span>
-                <strong>{selectedTexture || "-"}</strong>
+                </div>
               </div>
               <div className="detail-item">
                 <span>Faktor Pembatas</span>

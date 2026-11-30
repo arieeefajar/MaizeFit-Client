@@ -11,11 +11,17 @@ export function toNumber(value) {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Format angka gaya Indonesia, mis. 1.75 → "1,75". */
-export function formatNumber(value, maxFractionDigits = 2) {
+/**
+ * Format angka gaya Indonesia, mis. 1.75 → "1,75".
+ * minFractionDigits memaksa jumlah desimal, mis. (5.7, 2, 2) → "5,70".
+ */
+export function formatNumber(value, maxFractionDigits = 2, minFractionDigits = 0) {
   const n = toNumber(value);
   if (n === null) return "-";
-  return n.toLocaleString("id-ID", { maximumFractionDigits: maxFractionDigits });
+  return n.toLocaleString("id-ID", {
+    minimumFractionDigits: Math.min(minFractionDigits, maxFractionDigits),
+    maximumFractionDigits: maxFractionDigits,
+  });
 }
 
 /**
