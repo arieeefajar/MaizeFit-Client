@@ -1,70 +1,135 @@
-# Getting Started with Create React App
+# MaizeFit - Frontend (Dashboard Admin)
 
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+Dashboard web **MaizeFit** — sistem penilaian kesesuaian lahan jagung di Kabupaten Jember. Dibangun dengan **React 19** (Create React App), **React Router**, **Tailwind CSS**, dan **Leaflet** untuk peta lahan.
 
-## Available Scripts
+Web ini **khusus admin**. Surveyor menilai lahan melalui **aplikasi mobile MaizeFit**: backend mengambil data tanah dari SoilGrids lalu menentukan kelas kesesuaian (S1/S2/S3) dengan model Machine Learning. Admin memantau dan mengelola hasilnya di web ini.
 
-In the project directory, you can run:
+Semua data berasal dari backend **[MaizeFit-Server](https://github.com/arieeefajar/MaizeFit-Server)** (branch `develop`).
 
-### `npm start`
+---
 
-Runs the app in the development mode.\
-Open [http://localhost:3000](http://localhost:3000) to view it in your browser.
+## 📋 Prasyarat
 
-The page will reload when you make changes.\
-You may also see any lint errors in the console.
+- **Node.js** v18 atau lebih baru, beserta **npm**
+- Backend **MaizeFit-Server** (branch `develop`) sudah berjalan — lihat README di repository server
 
-### `npm test`
+---
 
-Launches the test runner in the interactive watch mode.\
-See the section about [running tests](https://facebook.github.io/create-react-app/docs/running-tests) for more information.
+## 🛠️ Instalasi & Menjalankan
 
-### `npm run build`
+### 1. Install dependency
 
-Builds the app for production to the `build` folder.\
-It correctly bundles React in production mode and optimizes the build for the best performance.
+```bash
+npm install
+```
 
-The build is minified and the filenames include the hashes.\
-Your app is ready to be deployed!
+### 2. Buat file `.env` untuk development lokal
 
-See the section about [deployment](https://facebook.github.io/create-react-app/docs/deployment) for more information.
+Buat file `.env` di root project (sejajar dengan `package.json`):
 
-### `npm run eject`
+```env
+REACT_APP_API_URL=http://localhost:5000/api
+```
 
-**Note: this is a one-way operation. Once you `eject`, you can't go back!**
+- Port `5000` harus sama dengan `PORT` di `.env` backend.
+- `.env.example` berisi URL backend **production** (`https://maizefit-server.onrender.com/api`); untuk development lokal gunakan alamat `localhost` di atas.
+- Setiap kali `.env` diubah, **hentikan lalu jalankan ulang** `npm start` (Create React App hanya membaca `.env` saat mulai).
+- `.env` sudah tercantum di `.gitignore` — jangan di-commit.
 
-If you aren't satisfied with the build tool and configuration choices, you can `eject` at any time. This command will remove the single build dependency from your project.
+### 3. Jalankan aplikasi
 
-Instead, it will copy all the configuration files and the transitive dependencies (webpack, Babel, ESLint, etc) right into your project so you have full control over them. All of the commands except `eject` will still work, but they will point to the copied scripts so you can tweak them. At this point you're on your own.
+```bash
+npm start
+```
 
-You don't have to ever use `eject`. The curated feature set is suitable for small and middle deployments, and you shouldn't feel obligated to use this feature. However we understand that this tool wouldn't be useful if you couldn't customize it when you are ready for it.
+Aplikasi terbuka di [http://localhost:3000](http://localhost:3000).
 
-## Learn More
+---
 
-You can learn more in the [Create React App documentation](https://facebook.github.io/create-react-app/docs/getting-started).
+## 👤 Akun Admin
 
-To learn React, check out the [React documentation](https://reactjs.org/).
+`database/schema.sql` di backend hanya membuat role (`admin` = 1, `surveyor` = 2), **belum membuat akun admin**. Untuk development lokal, buat akun admin langsung di database:
 
-### Code Splitting
+1. Buat hash password (jalankan di folder **MaizeFit-Server**, karena butuh paket `bcryptjs`):
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/code-splitting](https://facebook.github.io/create-react-app/docs/code-splitting)
+   ```bash
+   node -e "console.log(require('bcryptjs').hashSync('admin123', 10))"
+   ```
 
-### Analyzing the Bundle Size
+2. Jalankan SQL ini di database backend (ganti `<HASH>` dengan hasil langkah 1):
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size](https://facebook.github.io/create-react-app/docs/analyzing-the-bundle-size)
+   ```sql
+   INSERT INTO users (fullname, username, email, password, role_id)
+   VALUES ('Admin MaizeFit', 'admin', 'admin@maizefit.com', '<HASH>', 1);
+   ```
 
-### Making a Progressive Web App
+3. Masuk di web dengan `admin@maizefit.com` / `admin123`.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app](https://facebook.github.io/create-react-app/docs/making-a-progressive-web-app)
+Akun surveyor bisa dibuat dari menu **Pengguna** (oleh admin) atau lewat halaman **Daftar**. Akun surveyor **tidak bisa masuk ke web** — login akan ditolak dengan pesan untuk memakai aplikasi mobile.
 
-### Advanced Configuration
+---
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/advanced-configuration](https://facebook.github.io/create-react-app/docs/advanced-configuration)
+## 🧭 Fitur & Endpoint yang Dipakai
 
-### Deployment
+| Halaman | Fungsi | Endpoint backend |
+| ------- | ------ | ---------------- |
+| **Masuk / Daftar** | Login admin; daftar akun surveyor (`role_id` 2) | `POST /auth/login`, `POST /auth/register` |
+| **Dashboard** | Jumlah surveyor, jumlah lahan, jumlah lahan per kelas S1/S2/S3, peta sebaran lahan | `GET /users`, `GET /lands` |
+| **Pengguna** | Kelola akun surveyor (tambah, edit, hapus) beserta jumlah lahannya | `GET/POST /users`, `PUT/DELETE /users/:id` |
+| **Role** | Kelola role (role `surveyor` dikunci karena dipakai sistem) | `GET/POST /roles`, `PUT/DELETE /roles/:id` |
+| **Lahan** | Daftar lahan + peta, filter kelas, edit petani/kecamatan/luas, hapus | `GET /lands`, `GET/PUT/DELETE /lands/:id` |
+| **Riwayat Penilaian** | Hasil evaluasi ML per lahan: parameter tanah, tekstur USDA, faktor pembatas, rekomendasi | `GET /lands` |
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/deployment](https://facebook.github.io/create-react-app/docs/deployment)
+Catatan perilaku:
 
-### `npm run build` fails to minify
+- **Lahan baru tidak bisa ditambah dari web** — lahan dan evaluasinya dibuat surveyor lewat aplikasi mobile (`POST /lands/evaluate`).
+- **Menghapus pengguna juga menghapus semua lahannya** (aturan `ON DELETE CASCADE` di backend); dialog hapus menampilkan jumlah lahan yang ikut terhapus.
+- Sesi login berlaku **1 jam** (ditentukan backend). Setelah kedaluwarsa, aksi berikutnya (atau memuat ulang halaman) akan mengarahkan pengguna ke halaman masuk.
 
-This section has moved here: [https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify](https://facebook.github.io/create-react-app/docs/troubleshooting#npm-run-build-fails-to-minify)
+### Kelas kesesuaian lahan
+
+| Kelas | Arti |
+| ----- | ---- |
+| **S1** | Sangat sesuai |
+| **S2** | Cukup sesuai — faktor pembatas perlu diperbaiki ringan |
+| **S3** | Sesuai marginal — faktor pembatas berat, perlu perbaikan intensif |
+
+---
+
+## 📜 Script
+
+| Perintah        | Fungsi |
+| --------------- | ------ |
+| `npm start`     | Mode development di `http://localhost:3000` (auto-reload). |
+| `npm run build` | Build production ke folder `build/`. |
+| `npm test`      | Menjalankan test (Jest + React Testing Library). |
+
+Untuk build production, atur `REACT_APP_API_URL` ke URL backend production — nilainya ditanam ke file build saat `npm run build`.
+
+---
+
+## 📂 Struktur Direktori
+
+```bash
+MaizeFit-Client/
+├── public/                   # index.html, logo, aset gambar
+├── src/
+│   ├── components/           # MapLahan (peta Leaflet), ConfirmDialog, komponen UI
+│   ├── context/              # AuthContext (login/register/sesi), Theme, Notification (toast)
+│   ├── layouts/              # AdminLayout, Sidebar, AdminHeader
+│   ├── lib/
+│   │   ├── roles.js          # isAdmin(), roleLabel(), id role admin/surveyor
+│   │   ├── format.js         # format angka, tanggal (WIB), koordinat, kelas S1/S2/S3
+│   │   ├── soil.js           # tekstur tanah USDA (sama dengan python/predict.py backend)
+│   │   └── kecamatan.js      # daftar 31 kecamatan Kabupaten Jember
+│   ├── pages/
+│   │   ├── auth/             # Login, Register
+│   │   └── admin/            # Dashboard, User, Role, Lahan, RiwayatPenilaian
+│   ├── services/
+│   │   └── api.js            # request() + userService, roleService, landService
+│   ├── styles/               # CSS per bagian
+│   └── App.js                # Routing & proteksi halaman
+├── .env.example              # Template environment variable
+├── vercel.json               # Rewrite untuk deploy di Vercel
+└── package.json
+```
