@@ -192,6 +192,10 @@
   box-shadow: 0 20px 45px rgba(0, 0, 0, 0.15);
   box-sizing: border-box;
   animation: modalSlideUp 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  /* Dialog yang lebih tinggi dari layar di-scroll di dalamnya, agar judul
+     dan tombol (mis. "Tutup") tetap bisa dijangkau */
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
 }
 
 .modal-header {

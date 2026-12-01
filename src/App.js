@@ -15,10 +15,7 @@ import Register from "./pages/auth/Register";
 import Dashboard from "./pages/admin/Dashboard";
 import User from "./pages/admin/User";
 import Role from "./pages/admin/Role";
-import Kecamatan from "./pages/admin/Kecamatan";
 import Lahan from "./pages/admin/Lahan";
-import Indikator from "./pages/admin/Indikator";
-import Aturan from "./pages/admin/Aturan";
 import RiwayatPenilaian from "./pages/admin/RiwayatPenilaian";
 
 function ProtectedRoute({ children }) {
@@ -71,10 +68,7 @@ function AppRoutes() {
         <Route path="dashboard" element={<Dashboard />} />
         <Route path="user" element={<User />} />
         <Route path="role" element={<Role />} />
-        <Route path="kecamatan" element={<Kecamatan />} />
         <Route path="lahan" element={<Lahan />} />
-        <Route path="indikator" element={<Indikator />} />
-        <Route path="aturan" element={<Aturan />} />
         <Route path="riwayat" element={<RiwayatPenilaian />} />
       </Route>
 
